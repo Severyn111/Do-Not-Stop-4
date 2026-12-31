@@ -1,0 +1,1199 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Do Not Stop</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: #0a0a0c; color: #f4f4f6; }
+  #map { position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; z-index: 1; background: #141418; }
+
+  /* HUD Top Banner */
+  #top-hud {
+    position: fixed; top: 12px; left: 12px; right: 12px; z-index: 1000;
+    display: flex; flex-direction: column; gap: 8px; pointer-events: none;
+  }
+  .hud-bar {
+    display: flex; justify-content: space-between; align-items: center;
+    background: rgba(15, 15, 20, 0.92); backdrop-filter: blur(8px);
+    border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 14px;
+    padding: 10px 12px; pointer-events: auto; box-shadow: 0 4px 20px rgba(0,0,0,0.6);
+  }
+  #proximity-callout {
+    background: rgba(185, 28, 28, 0.95); border: 2px solid #f87171;
+    color: #fff; font-weight: 900; font-size: 20px; text-align: center;
+    letter-spacing: 0.5px; padding: 10px 14px; border-radius: 14px;
+    text-transform: uppercase; box-shadow: 0 0 24px rgba(239, 68, 68, 0.65);
+  }
+  #proximity-callout.paused {
+    background: rgba(29, 78, 216, 0.95); border-color: #60a5fa;
+    box-shadow: 0 0 20px rgba(59, 130, 246, 0.5);
+  }
+  #proximity-callout.safe {
+    background: rgba(24, 24, 30, 0.92); border-color: #52525b;
+    box-shadow: none; font-size: 15px;
+  }
+
+  .badge {
+    font-size: 10px; font-weight: 800; padding: 4px 7px; border-radius: 8px;
+    text-transform: uppercase; letter-spacing: 0.4px;
+  }
+  .badge-out { background: rgba(239, 68, 68, 0.25); color: #fca5a5; border: 1px solid rgba(239,68,68,0.5); }
+  .badge-in { background: rgba(59, 130, 246, 0.25); color: #93c5fd; border: 1px solid rgba(59,130,246,0.5); }
+  .badge-ok { background: rgba(34, 197, 94, 0.25); color: #86efac; border: 1px solid rgba(34,197,94,0.5); }
+
+  /* Bottom Area */
+  #bottom-hud {
+    position: fixed; bottom: 16px; left: 12px; right: 12px; z-index: 1000;
+    display: flex; align-items: flex-end; justify-content: space-between; gap: 10px;
+    pointer-events: none;
+  }
+  #controls-stack {
+    display: flex; flex-direction: column; gap: 8px; flex: 1; pointer-events: auto;
+    max-width: calc(100% - 134px);
+  }
+  .btn {
+    border: none; border-radius: 12px; padding: 12px 12px; font-size: 13px;
+    font-weight: 800; text-transform: uppercase; letter-spacing: 0.4px;
+    cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 6px;
+    box-shadow: 0 4px 14px rgba(0,0,0,0.5);
+  }
+  .btn:active { transform: scale(0.97); }
+  .btn-primary { background: #ef4444; color: #fff; }
+  .btn-win { background: #eab308; color: #09090b; animation: pulseWin 1.2s infinite; }
+  .btn-secondary { background: rgba(24, 24, 30, 0.94); color: #f4f4f5; border: 1px solid rgba(255,255,255,0.2); }
+  .btn-confirm { background: #22c55e; color: #052e16; }
+
+  @keyframes pulseWin {
+    0%, 100% { box-shadow: 0 0 0 0 rgba(234, 179, 8, 0.8); }
+    50% { box-shadow: 0 0 0 10px rgba(234, 179, 8, 0); }
+  }
+
+  /* Camera Box Bottom Right */
+  #camera-box {
+    width: 122px; height: 162px; border-radius: 14px; overflow: hidden;
+    background: #18181b; border: 2px solid rgba(255,255,255,0.25);
+    position: relative; flex-shrink: 0; pointer-events: auto;
+    box-shadow: 0 6px 22px rgba(0,0,0,0.7); cursor: pointer;
+  }
+  #cam-video { width: 100%; height: 100%; object-fit: cover; display: block; background: #000; }
+  #cam-overlay {
+    position: absolute; inset: 0; display: flex; flex-direction: column;
+    justify-content: space-between; padding: 6px;
+    background: linear-gradient(to bottom, rgba(0,0,0,0.65) 0%, transparent 35%, transparent 65%, rgba(0,0,0,0.8) 100%);
+  }
+  #cam-status-pill {
+    font-size: 9px; font-weight: 800; padding: 3px 5px; border-radius: 6px;
+    background: rgba(239, 68, 68, 0.85); color: #fff; text-align: center; text-transform: uppercase;
+  }
+  #cam-timer {
+    font-size: 9px; color: #e4e4e7; text-align: center; font-weight: 700;
+  }
+
+  /* Setup Drawer / Modal */
+  #setup-modal {
+    position: fixed; inset: 0; z-index: 2000;
+    background: rgba(9, 9, 12, 0.96); backdrop-filter: blur(10px);
+    overflow-y: auto; padding: 18px 16px 40px; display: flex; flex-direction: column; gap: 14px;
+  }
+  #setup-modal.hidden { display: none; }
+  .modal-header { display: flex; justify-content: space-between; align-items: center; }
+  .modal-title { font-size: 22px; font-weight: 900; color: #ef4444; letter-spacing: 0.5px; text-transform: uppercase; }
+  .card {
+    background: #16161d; border: 1px solid rgba(255,255,255,0.12);
+    border-radius: 14px; padding: 14px; display: flex; flex-direction: column; gap: 10px;
+  }
+  .label { font-size: 12px; font-weight: 700; color: #a1a1aa; text-transform: uppercase; letter-spacing: 0.4px; }
+  input[type="text"], input[type="password"], input[type="number"], select {
+    width: 100%; background: #0d0d12; border: 1px solid rgba(255,255,255,0.2);
+    color: #fff; border-radius: 10px; padding: 10px 12px; font-size: 14px; outline: none;
+  }
+  input[type="range"] { width: 100%; accent-color: #ef4444; }
+  .seg-group { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .seg-btn {
+    background: #0d0d12; border: 1px solid rgba(255,255,255,0.16); color: #a1a1aa;
+    padding: 10px 8px; border-radius: 10px; font-size: 12px; font-weight: 700;
+    text-align: center; cursor: pointer;
+  }
+  .seg-btn.active { background: rgba(239, 68, 68, 0.22); border-color: #ef4444; color: #fff; }
+  .row-between { display: flex; justify-content: space-between; align-items: center; }
+  .hint { font-size: 11px; color: #8e8e98; line-height: 1.4; }
+
+  /* Interactive Map Placement Banner */
+  #map-prompt {
+    position: fixed; top: 88px; left: 12px; right: 12px; z-index: 1500;
+    background: rgba(24, 24, 32, 0.96); border: 2px solid #eab308;
+    border-radius: 12px; padding: 12px; text-align: center; display: none;
+    box-shadow: 0 6px 20px rgba(0,0,0,0.7);
+  }
+  #map-prompt p { font-size: 13px; font-weight: 800; color: #fef08a; margin-bottom: 8px; }
+  .prompt-actions { display: flex; gap: 8px; justify-content: center; }
+
+  /* Custom Markers */
+  .player-arrow-wrap {
+    width: 30px; height: 30px; display: flex; align-items: center; justify-content: center;
+  }
+  #player-arrow-svg {
+    width: 28px; height: 28px; transform-origin: center center;
+    filter: drop-shadow(0 0 6px rgba(59, 130, 246, 0.95));
+    transition: transform 0.15s linear;
+  }
+  .monster-dot {
+    width: 24px; height: 24px; background: #ff1e1e; border: 3px solid #ffffff;
+    border-radius: 50%; box-shadow: 0 0 20px #ff0000, 0 0 8px #000;
+    animation: monsterPulse 0.7s infinite alternate;
+  }
+  @keyframes monsterPulse {
+    from { transform: scale(0.92); }
+    to { transform: scale(1.18); }
+  }
+  .exit-pin {
+    width: 22px; height: 22px; background: #facc15; border: 3px solid #ffffff;
+    border-radius: 50%; box-shadow: 0 0 16px #eab308;
+  }
+
+  /* End Game Overlay */
+  #end-screen {
+    position: fixed; inset: 0; z-index: 2500; background: rgba(0,0,0,0.9);
+    display: none; flex-direction: column; align-items: center; justify-content: center;
+    padding: 24px; text-align: center; gap: 16px;
+  }
+  #end-title { font-size: 36px; font-weight: 900; text-transform: uppercase; }
+  #end-sub { font-size: 15px; color: #d4d4d8; max-width: 300px; }
+</style>
+</head>
+<body>
+
+<div id="map"></div>
+
+<!-- Top HUD -->
+<div id="top-hud">
+  <div class="hud-bar">
+    <div style="display:flex; align-items:center; gap:6px;">
+      <span style="font-weight:900; font-size:14px; color:#ef4444;">DO NOT STOP</span>
+      <span id="gps-badge" class="badge badge-out">GPS...</span>
+    </div>
+    <div style="display:flex; align-items:center; gap:6px;">
+      <span id="building-badge" class="badge badge-out">OUTDOORS</span>
+      <button id="open-setup-btn" class="btn btn-secondary" style="padding:6px 10px; font-size:11px;">Setup</button>
+    </div>
+  </div>
+  <div id="proximity-callout" class="safe">Tap Setup or Start New Run</div>
+</div>
+
+<!-- Map Interactive Drawing/Spawning Prompt -->
+<div id="map-prompt">
+  <p id="map-prompt-text">Tap map to place points</p>
+  <div class="prompt-actions">
+    <button id="prompt-undo-btn" class="btn btn-secondary" style="padding:8px 12px; font-size:12px;">Undo</button>
+    <button id="prompt-done-btn" class="btn btn-confirm" style="padding:8px 14px; font-size:12px;">Confirm</button>
+  </div>
+</div>
+
+<!-- Bottom HUD -->
+<div id="bottom-hud">
+  <div id="controls-stack">
+    <button id="win-btn" class="btn btn-win" style="display:none;">ESCAPE EXIT (WIN)</button>
+    <div style="display:flex; gap:8px;">
+      <button id="recenter-btn" class="btn btn-secondary" style="flex:1;">Center GPS</button>
+      <button id="stop-run-btn" class="btn btn-secondary" style="flex:1; display:none; border-color:#ef4444; color:#fca5a5;">Abort</button>
+    </div>
+    <button id="quick-start-btn" class="btn btn-primary">Start New Run</button>
+  </div>
+
+  <div id="camera-box" title="Tap to enable camera">
+    <video id="cam-video" autoplay playsinline muted></video>
+    <canvas id="cam-canvas" style="display:none;"></canvas>
+    <div id="cam-overlay">
+      <div id="cam-status-pill">TAP FOR CAM</div>
+      <div id="cam-timer">5s AI scan</div>
+    </div>
+  </div>
+</div>
+
+<!-- Setup Modal -->
+<div id="setup-modal">
+  <div class="modal-header">
+    <div class="modal-title">Do Not Stop</div>
+    <button id="close-setup-btn" class="btn btn-secondary" style="padding:6px 12px; font-size:12px;">View Map</button>
+  </div>
+
+  <div class="card">
+    <div class="label">Google AI Studio API Key (Indoor Detection)</div>
+    <input type="password" id="api-key-input" placeholder="Paste AIzaSy... key here">
+    <div class="row-between">
+      <span class="label" style="font-size:11px;">Gemini Model</span>
+      <select id="model-select" style="width:auto; padding:6px 10px; font-size:12px;">
+        <option value="gemini-2.5-flash">gemini-2.5-flash (Recommended)</option>
+        <option value="gemini-2.5-flash-lite">gemini-2.5-flash-lite (Fastest)</option>
+      </select>
+    </div>
+    <div class="hint">Scans live camera every 5s. If Gemini detects you are inside a building, the monster freezes.</div>
+  </div>
+
+  <div class="card">
+    <div class="row-between">
+      <span class="label">Exit Spawn Radius (Meters)</span>
+      <input type="number" id="radius-input" value="100" min="20" max="2000" step="10" style="width:100px; text-align:right; font-weight:800;">
+    </div>
+    <div class="row-between" style="margin-top:4px;">
+      <span class="label">Monster Speed</span>
+      <span id="speed-val" style="font-weight:900; color:#ef4444; font-size:15px;">3 m/s</span>
+    </div>
+    <input type="range" id="speed-input" min="1" max="10" step="0.5" value="3">
+  </div>
+
+  <div class="card">
+    <div class="label">Arena Boundary Mode</div>
+    <div class="seg-group">
+      <div class="seg-btn active" data-arena="circle">1. Circle Around You</div>
+      <div class="seg-btn" data-arena="polygon">2. Draw Custom Shape</div>
+    </div>
+    <div class="hint" id="arena-hint">Creates a circular play zone centered on your live GPS position.</div>
+  </div>
+
+  <div class="card">
+    <div class="label">Spawn Mode</div>
+    <div class="seg-group">
+      <div class="seg-btn active" data-spawn="random">2. Random (Public Sidewalk)</div>
+      <div class="seg-btn" data-spawn="manual">1. Manual Map Tap</div>
+    </div>
+    <div class="hint" id="spawn-hint">Fetches OpenStreetMap public walkways/sidewalks and building walls so the monster routes around buildings.</div>
+  </div>
+
+  <button id="prepare-run-btn" class="btn btn-primary" style="padding:16px; font-size:16px;">Generate &amp; Start Run</button>
+</div>
+
+<!-- End Screen -->
+<div id="end-screen">
+  <div id="end-title">ESCAPED!</div>
+  <div id="end-sub">You reached the 10m yellow extraction zone.</div>
+  <button id="end-again-btn" class="btn btn-primary" style="padding:14px 28px; font-size:16px;">Next Run</button>
+</div>
+
+<script>
+(() => {
+  const state = {
+    apiKey: localStorage.getItem('dns_api_key') || '',
+    model: localStorage.getItem('dns_model') || 'gemini-2.5-flash',
+    radius: 100,
+    monsterSpeed: 3,
+    arenaMode: 'circle',
+    spawnMode: 'random',
+    running: false,
+    playerPos: null,
+    prevPlayerPos: null,
+    playerHeading: 0,
+    monsterPos: null,
+    exitPos: null,
+    isIndoors: false,
+    arenaPolygon: [],
+    buildings: [], // padded obstacle polygons
+    rawBuildings: [],
+    sidewalkNodes: [],
+    monsterPath: [],
+    lastPathCalc: 0,
+    lastAnnouncedBand: null,
+    lastFrameTime: 0,
+    scanCountdown: 5,
+    cameraReady: false
+  };
+
+  const el = {
+    setupModal: document.getElementById('setup-modal'),
+    apiKey: document.getElementById('api-key-input'),
+    modelSelect: document.getElementById('model-select'),
+    radiusInput: document.getElementById('radius-input'),
+    speedInput: document.getElementById('speed-input'),
+    speedVal: document.getElementById('speed-val'),
+    arenaHint: document.getElementById('arena-hint'),
+    spawnHint: document.getElementById('spawn-hint'),
+    prepareBtn: document.getElementById('prepare-run-btn'),
+    openSetupBtn: document.getElementById('open-setup-btn'),
+    closeSetupBtn: document.getElementById('close-setup-btn'),
+    quickStartBtn: document.getElementById('quick-start-btn'),
+    stopRunBtn: document.getElementById('stop-run-btn'),
+    recenterBtn: document.getElementById('recenter-btn'),
+    winBtn: document.getElementById('win-btn'),
+    gpsBadge: document.getElementById('gps-badge'),
+    buildingBadge: document.getElementById('building-badge'),
+    callout: document.getElementById('proximity-callout'),
+    mapPrompt: document.getElementById('map-prompt'),
+    mapPromptText: document.getElementById('map-prompt-text'),
+    promptUndoBtn: document.getElementById('prompt-undo-btn'),
+    promptDoneBtn: document.getElementById('prompt-done-btn'),
+    cameraBox: document.getElementById('camera-box'),
+    camVideo: document.getElementById('cam-video'),
+    camCanvas: document.getElementById('cam-canvas'),
+    camStatus: document.getElementById('cam-status-pill'),
+    camTimer: document.getElementById('cam-timer'),
+    endScreen: document.getElementById('end-screen'),
+    endTitle: document.getElementById('end-title'),
+    endSub: document.getElementById('end-sub'),
+    endAgainBtn: document.getElementById('end-again-btn')
+  };
+
+  el.apiKey.value = state.apiKey;
+  if ([...el.modelSelect.options].some(o => o.value === state.model)) {
+    el.modelSelect.value = state.model;
+  }
+
+  // Initialize Map with reliable OpenStreetMap + Dark filter fallback so tiles ALWAYS show
+  const map = L.map('map', { zoomControl: false, attributionControl: false }).setView([36.7213, -4.4214], 18);
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 19,
+    className: 'map-tiles'
+  }).addTo(map);
+
+  // Darken standard OSM tiles slightly via CSS so red/yellow markers pop clearly
+  const tileStyle = document.createElement('style');
+  tileStyle.textContent = `.map-tiles { filter: invert(90%) hue-rotate(180deg) brightness(95%) contrast(90%); }`;
+  document.head.appendChild(tileStyle);
+
+  // Force Leaflet size recalculation on load and modal toggle
+  setTimeout(() => map.invalidateSize(), 250);
+  window.addEventListener('resize', () => map.invalidateSize());
+
+  const layers = {
+    arena: null,
+    exitZone: null,
+    exitMarker: null,
+    playerMarker: null,
+    monsterMarker: null,
+    monsterPathLine: null,
+    buildingPolys: [],
+    tempMarkers: []
+  };
+
+  // Math & Geometry Helpers
+  function haversine(a, b) {
+    const R = 6371000;
+    const toRad = d => d * Math.PI / 180;
+    const dLat = toRad(b[0] - a[0]);
+    const dLng = toRad(b[1] - a[1]);
+    const lat1 = toRad(a[0]);
+    const lat2 = toRad(b[0]);
+    const h = Math.sin(dLat/2)**2 + Math.cos(lat1)*Math.cos(lat2)*Math.sin(dLng/2)**2;
+    return 2 * R * Math.asin(Math.sqrt(h));
+  }
+
+  function bearingBetween(a, b) {
+    const toRad = d => d * Math.PI / 180;
+    const lat1 = toRad(a[0]), lat2 = toRad(b[0]);
+    const dLng = toRad(b[1] - a[1]);
+    const y = Math.sin(dLng) * Math.cos(lat2);
+    const x = Math.cos(lat1)*Math.sin(lat2) - Math.sin(lat1)*Math.cos(lat2)*Math.cos(dLng);
+    return (Math.atan2(y, x) * 180 / Math.PI + 360) % 360;
+  }
+
+  function offsetLatLng(origin, distMeters, bearingRad) {
+    const R = 6371000;
+    const lat1 = origin[0] * Math.PI / 180;
+    const lng1 = origin[1] * Math.PI / 180;
+    const dR = distMeters / R;
+    const lat2 = Math.asin(Math.sin(lat1)*Math.cos(dR) + Math.cos(lat1)*Math.sin(dR)*Math.cos(bearingRad));
+    const lng2 = lng1 + Math.atan2(Math.sin(bearingRad)*Math.sin(dR)*Math.cos(lat1), Math.cos(dR) - Math.sin(lat1)*Math.sin(lat2));
+    return [lat2 * 180 / Math.PI, lng2 * 180 / Math.PI];
+  }
+
+  function pointInPolygon(pt, poly) {
+    let inside = false;
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      const xi = poly[i][0], yi = poly[i][1];
+      const xj = poly[j][0], yj = poly[j][1];
+      const intersect = ((yi > pt[1]) !== (yj > pt[1])) &&
+        (pt[0] < (xj - xi) * (pt[1] - yi) / ((yj - yi) || 1e-12) + xi);
+      if (intersect) inside = !inside;
+    }
+    return inside;
+  }
+
+  function segmentsIntersect(p1, p2, q1, q2) {
+    const ccw = (a, b, c) => (c[1] - a[1]) * (b[0] - a[0]) > (b[1] - a[1]) * (c[0] - a[0]);
+    return (ccw(p1, q1, q2) !== ccw(p2, q1, q2)) && (ccw(p1, p2, q1) !== ccw(p1, p2, q2));
+  }
+
+  // Expand building polygon outward by ~2.5m so monster never clips corners
+  function padPolygon(poly, padMeters = 2.5) {
+    if (poly.length < 3) return poly;
+    let cLat = 0, cLng = 0;
+    const n = poly.length - 1;
+    for (let i = 0; i < n; i++) { cLat += poly[i][0]; cLng += poly[i][1]; }
+    cLat /= n; cLng /= n;
+    const padded = [];
+    for (let i = 0; i < n; i++) {
+      const dLat = poly[i][0] - cLat;
+      const dLng = poly[i][1] - cLng;
+      const angle = Math.atan2(dLng * Math.cos(cLat * Math.PI / 180), dLat);
+      padded.push(offsetLatLng(poly[i], padMeters, angle));
+    }
+    padded.push(padded[0]);
+    return padded;
+  }
+
+  function segmentHitsBuilding(a, b) {
+    for (const poly of state.buildings) {
+      if (pointInPolygon(a, poly) || pointInPolygon(b, poly)) return true;
+      for (let i = 0; i < poly.length - 1; i++) {
+        if (segmentsIntersect(a, b, poly[i], poly[i+1])) return true;
+      }
+    }
+    return false;
+  }
+
+  function isInsideArena(pt) {
+    if (state.arenaMode === 'circle' && state.playerPos) {
+      return haversine(state.playerPos, pt) <= state.radius;
+    }
+    if (state.arenaMode === 'polygon' && state.arenaPolygon.length >= 3) {
+      return pointInPolygon(pt, state.arenaPolygon);
+    }
+    return true;
+  }
+
+  // Player Directional Arrow Marker
+  function createPlayerArrowIcon() {
+    return L.divIcon({
+      className: 'player-arrow-wrap',
+      iconSize: [30, 30],
+      iconAnchor: [15, 15],
+      html: `<svg id="player-arrow-svg" viewBox="0 0 32 32" style="transform: rotate(${state.playerHeading}deg);">
+        <polygon points="16,2 28,28 16,22 4,28" fill="#3b82f6" stroke="#ffffff" stroke-width="2.5" stroke-linejoin="round"/>
+      </svg>`
+    });
+  }
+
+  function updatePlayerArrowRotation(deg) {
+    state.playerHeading = deg;
+    const svg = document.getElementById('player-arrow-svg');
+    if (svg) svg.style.transform = `rotate(${deg}deg)`;
+  }
+
+  // Device Compass Orientation so arrow points where you face even when standing still
+  function initCompass() {
+    const handler = (e) => {
+      let heading = null;
+      if (typeof e.webkitCompassHeading === 'number') {
+        heading = e.webkitCompassHeading;
+      } else if (typeof e.alpha === 'number' && e.alpha !== null) {
+        heading = (360 - e.alpha) % 360;
+      }
+      if (heading !== null && !isNaN(heading)) {
+        updatePlayerArrowRotation(heading);
+      }
+    };
+    window.addEventListener('deviceorientationabsolute', handler, true);
+    window.addEventListener('deviceorientation', handler, true);
+  }
+
+  // Speech & Proximity Callouts
+  function speakAlert(text) {
+    if ('speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(text);
+      u.rate = 1.15;
+      u.pitch = 0.85;
+      window.speechSynthesis.speak(u);
+    }
+  }
+
+  function updateProximityCallout(dist, force = false) {
+    if (state.isIndoors) {
+      el.callout.textContent = "HIDDEN INDOORS - MONSTER STOPPED";
+      el.callout.className = "paused";
+      return;
+    }
+    el.callout.className = "";
+    const rounded10 = Math.round(dist / 10) * 10;
+
+    if (force) {
+      const startText = `${Math.max(10, rounded10)} METERS`;
+      el.callout.textContent = startText;
+      state.lastAnnouncedBand = rounded10;
+      speakAlert(startText);
+      return;
+    }
+
+    if (dist <= 5 && state.lastAnnouncedBand !== 5) {
+      state.lastAnnouncedBand = 5;
+      el.callout.textContent = "5 METERS AWAY!";
+      speakAlert("5 meters!");
+      return;
+    }
+
+    if (dist > 7 && rounded10 !== state.lastAnnouncedBand && rounded10 >= 10) {
+      state.lastAnnouncedBand = rounded10;
+      const msg = `${rounded10} METERS`;
+      el.callout.textContent = msg;
+      speakAlert(msg);
+    }
+  }
+
+  // GPS Tracking
+  function initGPS() {
+    if (!navigator.geolocation) {
+      el.gpsBadge.textContent = "NO GPS";
+      return;
+    }
+    navigator.geolocation.watchPosition(
+      pos => {
+        const lat = pos.coords.latitude;
+        const lng = pos.coords.longitude;
+        const newPos = [lat, lng];
+        const firstFix = !state.playerPos;
+
+        if (state.playerPos && haversine(state.playerPos, newPos) > 1.2) {
+          const moveBearing = bearingBetween(state.playerPos, newPos);
+          updatePlayerArrowRotation(moveBearing);
+        }
+        if (typeof pos.coords.heading === 'number' && !isNaN(pos.coords.heading)) {
+          updatePlayerArrowRotation(pos.coords.heading);
+        }
+
+        state.playerPos = newPos;
+        el.gpsBadge.textContent = `GPS ±${Math.round(pos.coords.accuracy)}m`;
+        el.gpsBadge.className = "badge badge-ok";
+
+        if (!layers.playerMarker) {
+          layers.playerMarker = L.marker(state.playerPos, { icon: createPlayerArrowIcon(), zIndexOffset: 900 }).addTo(map);
+        } else {
+          layers.playerMarker.setLatLng(state.playerPos);
+        }
+
+        if (firstFix) {
+          map.setView(state.playerPos, 18);
+        }
+      },
+      err => {
+        el.gpsBadge.textContent = "GPS SIM";
+        el.gpsBadge.className = "badge badge-out";
+        if (!state.playerPos) {
+          state.playerPos = [36.7213, -4.4214];
+          layers.playerMarker = L.marker(state.playerPos, { icon: createPlayerArrowIcon(), zIndexOffset: 900 }).addTo(map);
+        }
+      },
+      { enableHighAccuracy: true, maximumAge: 1000, timeout: 10000 }
+    );
+  }
+
+  // Camera Initialization with fallback constraints so mobile WebViews never fail silently
+  async function initCamera() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      el.camStatus.textContent = "CAM UNSUPP";
+      return;
+    }
+    const constraintsList = [
+      { video: { facingMode: { ideal: "environment" } }, audio: false },
+      { video: true, audio: false }
+    ];
+    for (const constraints of constraintsList) {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia(constraints);
+        el.camVideo.srcObject = stream;
+        await el.camVideo.play();
+        state.cameraReady = true;
+        el.camStatus.textContent = state.apiKey ? "AI READY" : "CAM ON";
+        el.camStatus.style.background = "rgba(22, 163, 74, 0.85)";
+        return;
+      } catch (e) {
+        // Try next constraint
+      }
+    }
+    el.camStatus.textContent = "TAP TO ALLOW";
+  }
+
+  el.cameraBox.addEventListener('click', () => {
+    if (!state.cameraReady) initCamera();
+  });
+
+  function setIndoorsState(indoors, sourceLabel) {
+    state.isIndoors = indoors;
+    if (indoors) {
+      el.buildingBadge.textContent = "INDOORS (SAFE)";
+      el.buildingBadge.className = "badge badge-in";
+      el.camStatus.textContent = sourceLabel || "INDOORS";
+      el.camStatus.style.background = "rgba(37, 99, 235, 0.9)";
+    } else {
+      el.buildingBadge.textContent = "OUTDOORS";
+      el.buildingBadge.className = "badge badge-out";
+      el.camStatus.textContent = sourceLabel || "OUTDOORS";
+      el.camStatus.style.background = "rgba(220, 38, 38, 0.85)";
+    }
+    if (state.running && state.playerPos && state.monsterPos) {
+      updateProximityCallout(haversine(state.playerPos, state.monsterPos), false);
+    }
+  }
+
+  el.buildingBadge.addEventListener('click', () => {
+    setIndoorsState(!state.isIndoors, !state.isIndoors ? "MANUAL IN" : "MANUAL OUT");
+  });
+
+  async function scanCameraWithGemini() {
+    if (!state.cameraReady || !state.apiKey) {
+      if (!state.apiKey && state.cameraReady) el.camStatus.textContent = "NO API KEY";
+      return;
+    }
+    if (el.camVideo.videoWidth === 0) return;
+
+    const ctx = el.camCanvas.getContext('2d');
+    el.camCanvas.width = 256;
+    el.camCanvas.height = 192;
+    ctx.drawImage(el.camVideo, 0, 0, 256, 192);
+    const base64Data = el.camCanvas.toDataURL('image/jpeg', 0.65).split(',')[1];
+
+    el.camStatus.textContent = "SCANNING...";
+    try {
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(state.model)}:generateContent?key=${encodeURIComponent(state.apiKey)}`;
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{
+            parts: [
+              { text: "Look at this live camera frame. Is the camera currently INSIDE an enclosed building/house/store/room (ceiling, indoor walls, indoor lighting) or OUTDOORS outside? Reply with strictly one word: INDOORS or OUTDOORS." },
+              { inline_data: { mime_type: "image/jpeg", data: base64Data } }
+            ]
+          }],
+          generationConfig: { temperature: 0.1, maxOutputTokens: 10 }
+        })
+      });
+      const data = await res.json();
+      const reply = (data?.candidates?.[0]?.content?.parts?.[0]?.text || "").toUpperCase();
+      if (reply.includes("INDOORS")) {
+        setIndoorsState(true, "AI: INDOORS");
+      } else if (reply.includes("OUTDOORS")) {
+        setIndoorsState(false, "AI: OUTDOORS");
+      } else {
+        el.camStatus.textContent = "AI UNCLEAR";
+      }
+    } catch (err) {
+      el.camStatus.textContent = "API ERR";
+    }
+  }
+
+  setInterval(() => {
+    if (!state.apiKey || !state.cameraReady) return;
+    state.scanCountdown--;
+    if (state.scanCountdown <= 0) {
+      state.scanCountdown = 5;
+      scanCameraWithGemini();
+    }
+    el.camTimer.textContent = `Next scan: ${state.scanCountdown}s`;
+  }, 1000);
+
+  // Fetch Buildings & Public Sidewalks from Overpass API
+  async function fetchMapEnvironment(center, radiusMeters) {
+    state.buildings = [];
+    state.rawBuildings = [];
+    state.sidewalkNodes = [];
+
+    const r = Math.min(Math.max(radiusMeters + 100, 180), 1200);
+    const query = `
+      [out:json][timeout:12];
+      (
+        way["building"](around:${r},${center[0]},${center[1]});
+        way["amenity"~"school|kindergarten|university|hospital|prison|military"](around:${r},${center[0]},${center[1]});
+        way["landuse"~"military|industrial|construction|private"](around:${r},${center[0]},${center[1]});
+        way["access"~"private|no"](around:${r},${center[0]},${center[1]});
+        way["highway"~"footway|pedestrian|path|living_street|residential|unclassified|tertiary|secondary|primary"](around:${r},${center[0]},${center[1]});
+      );
+      out body;
+      >;
+      out skel qt;
+    `;
+
+    try {
+      const resp = await fetch("https://overpass-api.de/api/interpreter", {
+        method: "POST",
+        body: query
+      });
+      const data = await resp.json();
+      const nodes = new Map();
+      for (const item of data.elements) {
+        if (item.type === "node") nodes.set(item.id, [item.lat, item.lon]);
+      }
+
+      for (const item of data.elements) {
+        if (item.type !== "way" || !item.nodes) continue;
+        const coords = item.nodes.map(id => nodes.get(id)).filter(Boolean);
+        if (coords.length < 2) continue;
+        const tags = item.tags || {};
+
+        if (tags.building || tags.amenity || tags.access === "private" || tags.access === "no" ||
+            ["military", "industrial", "construction"].includes(tags.landuse)) {
+          if (coords.length >= 3) {
+            // Ensure closed ring
+            if (coords[0][0] !== coords[coords.length-1][0] || coords[0][1] !== coords[coords.length-1][1]) {
+              coords.push(coords[0]);
+            }
+            state.rawBuildings.push(coords);
+            state.buildings.push(padPolygon(coords, 2.2));
+          }
+        }
+
+        if (tags.highway && tags.access !== "private" && tags.access !== "no") {
+          for (let i = 0; i < coords.length - 1; i++) {
+            const a = coords[i], b = coords[i+1];
+            const segLen = haversine(a, b);
+            const steps = Math.max(1, Math.floor(segLen / 10));
+            for (let s = 0; s <= steps; s++) {
+              const t = s / steps;
+              const mid = [a[0] + (b[0]-a[0])*t, a[1] + (b[1]-a[1])*t];
+              state.sidewalkNodes.push(mid);
+            }
+          }
+        }
+      }
+      // Filter sidewalk nodes so none sit inside a building polygon
+      state.sidewalkNodes = state.sidewalkNodes.filter(pt => !segmentHitsBuilding(pt, pt));
+    } catch (e) {
+      // Offline fallback handled below
+    }
+  }
+
+  // Visibility-Graph A* Pathfinding around exact building corners!
+  function computeMonsterPath(start, goal) {
+    if (state.buildings.length === 0 || !segmentHitsBuilding(start, goal)) {
+      return [goal];
+    }
+
+    // Build visibility graph nodes: start, goal, and all building corner vertices near the chase
+    const waypoints = [start, goal];
+    for (const poly of state.buildings) {
+      for (let i = 0; i < poly.length - 1; i++) {
+        const corner = poly[i];
+        // Push corner slightly further out (1m) so line-of-sight doesn't graze the polygon edge
+        const nudged = padVertexOutward(corner, poly, 1.0);
+        if (!segmentHitsBuilding(nudged, nudged) && haversine(start, nudged) < 600) {
+          waypoints.push(nudged);
+        }
+      }
+    }
+
+    const n = waypoints.length;
+    if (n > 260) {
+      // Prune vertices furthest from midpoint to keep 60fps fast
+      const mid = [(start[0]+goal[0])/2, (start[1]+goal[1])/2];
+      const corners = waypoints.slice(2).sort((a, b) => haversine(a, mid) - haversine(b, mid)).slice(0, 220);
+      waypoints.length = 2;
+      waypoints.push(...corners);
+    }
+
+    const total = waypoints.length;
+    const gScore = new Float64Array(total).fill(Infinity);
+    const fScore = new Float64Array(total).fill(Infinity);
+    const cameFrom = new Int32Array(total).fill(-1);
+    const closed = new Uint8Array(total);
+    const open = new Set([0]);
+
+    gScore[0] = 0;
+    fScore[0] = haversine(start, goal);
+
+    while (open.size > 0) {
+      let curr = -1, bestF = Infinity;
+      for (const idx of open) {
+        if (fScore[idx] < bestF) { bestF = fScore[idx]; curr = idx; }
+      }
+      if (curr === 1) {
+        const path = [];
+        let c = 1;
+        while (c !== 0 && c !== -1) {
+          path.unshift(waypoints[c]);
+          c = cameFrom[c];
+        }
+        return path.length > 0 ? path : [goal];
+      }
+
+      open.delete(curr);
+      closed[curr] = 1;
+
+      for (let nxt = 0; nxt < total; nxt++) {
+        if (closed[nxt] || nxt === curr) continue;
+        const d = haversine(waypoints[curr], waypoints[nxt]);
+        if (d > 250) continue; // cap single edge jump
+        if (segmentHitsBuilding(waypoints[curr], waypoints[nxt])) continue;
+
+        const tentativeG = gScore[curr] + d;
+        if (tentativeG < gScore[nxt]) {
+          cameFrom[nxt] = curr;
+          gScore[nxt] = tentativeG;
+          fScore[nxt] = tentativeG + haversine(waypoints[nxt], goal);
+          open.add(nxt);
+        }
+      }
+    }
+    return [goal];
+  }
+
+  function padVertexOutward(vertex, poly, extraMeters) {
+    let cLat = 0, cLng = 0;
+    const len = poly.length - 1;
+    for (let i = 0; i < len; i++) { cLat += poly[i][0]; cLng += poly[i][1]; }
+    cLat /= len; cLng /= len;
+    const angle = Math.atan2((vertex[1] - cLng) * Math.cos(cLat * Math.PI / 180), vertex[0] - cLat);
+    return offsetLatLng(vertex, extraMeters, angle);
+  }
+
+  // Clear Map Overlays
+  function clearGameLayers() {
+    Object.keys(layers).forEach(k => {
+      if (Array.isArray(layers[k])) {
+        layers[k].forEach(m => map.removeLayer(m));
+        layers[k] = [];
+      } else if (layers[k]) {
+        map.removeLayer(layers[k]);
+        layers[k] = null;
+      }
+    });
+  }
+
+  function renderArenaAndObstacles() {
+    if (layers.arena) map.removeLayer(layers.arena);
+    layers.buildingPolys.forEach(p => map.removeLayer(p));
+    layers.buildingPolys = [];
+
+    if (state.arenaMode === 'circle') {
+      layers.arena = L.circle(state.playerPos, {
+        radius: state.radius,
+        color: '#ef4444',
+        weight: 2,
+        fillColor: '#ef4444',
+        fillOpacity: 0.05,
+        dashArray: '6,6'
+      }).addTo(map);
+    } else if (state.arenaPolygon.length >= 3) {
+      layers.arena = L.polygon(state.arenaPolygon, {
+        color: '#ef4444',
+        weight: 2,
+        fillColor: '#ef4444',
+        fillOpacity: 0.07
+      }).addTo(map);
+    }
+
+    // Highlight detected building obstacles subtly so you can see what the monster avoids
+    for (const poly of state.rawBuildings) {
+      const bLayer = L.polygon(poly, {
+        color: '#f97316',
+        weight: 1,
+        fillColor: '#ea580c',
+        fillOpacity: 0.14
+      }).addTo(map);
+      layers.buildingPolys.push(bLayer);
+    }
+  }
+
+  function placeExitAndMonsterMarkers() {
+    if (layers.exitZone) map.removeLayer(layers.exitZone);
+    if (layers.exitMarker) map.removeLayer(layers.exitMarker);
+    if (layers.monsterMarker) map.removeLayer(layers.monsterMarker);
+
+    layers.exitZone = L.circle(state.exitPos, {
+      radius: 10,
+      color: '#eab308',
+      weight: 3,
+      fillColor: '#facc15',
+      fillOpacity: 0.35
+    }).addTo(map);
+
+    const exitIcon = L.divIcon({ className: 'exit-pin', iconSize: [22, 22], iconAnchor: [11, 11] });
+    layers.exitMarker = L.marker(state.exitPos, { icon: exitIcon, zIndexOffset: 800 }).addTo(map);
+
+    const monsterIcon = L.divIcon({ className: 'monster-dot', iconSize: [24, 24], iconAnchor: [12, 12] });
+    layers.monsterMarker = L.marker(state.monsterPos, { icon: monsterIcon, zIndexOffset: 1000 }).addTo(map);
+  }
+
+  // Interactive Map Workflow
+  function runInteractiveMapStep(promptMsg, minPoints, maxPoints) {
+    return new Promise(resolve => {
+      const pts = [];
+      let previewShape = null;
+      el.mapPromptText.textContent = promptMsg;
+      el.mapPrompt.style.display = 'block';
+
+      const redraw = () => {
+        layers.tempMarkers.forEach(m => map.removeLayer(m));
+        layers.tempMarkers = [];
+        if (previewShape) map.removeLayer(previewShape);
+
+        pts.forEach(p => {
+          const m = L.circleMarker(p, { radius: 6, color: '#eab308', fillOpacity: 1 }).addTo(map);
+          layers.tempMarkers.push(m);
+        });
+        if (pts.length >= 2) {
+          previewShape = (pts.length >= 3 && maxPoints > 2)
+            ? L.polygon(pts, { color: '#eab308', weight: 2, fillOpacity: 0.15 }).addTo(map)
+            : L.polyline(pts, { color: '#eab308', weight: 2 }).addTo(map);
+        }
+      };
+
+      const onClick = e => {
+        if (pts.length < maxPoints) {
+          pts.push([e.latlng.lat, e.latlng.lng]);
+          redraw();
+          if (pts.length === maxPoints && maxPoints === 1) {
+            cleanup();
+            resolve(pts);
+          }
+        }
+      };
+
+      const onUndo = () => { pts.pop(); redraw(); };
+      const onDone = () => {
+        if (pts.length < minPoints) {
+          el.mapPromptText.textContent = `Need at least ${minPoints} points! (${pts.length}/${minPoints})`;
+          return;
+        }
+        cleanup();
+        resolve(pts);
+      };
+
+      const cleanup = () => {
+        map.off('click', onClick);
+        el.promptUndoBtn.removeEventListener('click', onUndo);
+        el.promptDoneBtn.removeEventListener('click', onDone);
+        el.mapPrompt.style.display = 'none';
+        layers.tempMarkers.forEach(m => map.removeLayer(m));
+        layers.tempMarkers = [];
+        if (previewShape) map.removeLayer(previewShape);
+      };
+
+      map.on('click', onClick);
+      el.promptUndoBtn.addEventListener('click', onUndo);
+      el.promptDoneBtn.addEventListener('click', onDone);
+    });
+  }
+
+  function pickRandomPublicExit() {
+    const validSidewalks = state.sidewalkNodes.filter(pt => {
+      const d = haversine(state.playerPos, pt);
+      return isInsideArena(pt) && d >= Math.min(25, state.radius * 0.4) && d <= state.radius && !segmentHitsBuilding(pt, pt);
+    });
+
+    if (validSidewalks.length > 0) {
+      return validSidewalks[Math.floor(Math.random() * validSidewalks.length)];
+    }
+
+    for (let attempt = 0; attempt < 80; attempt++) {
+      const angle = Math.random() * Math.PI * 2;
+      const dist = (0.55 + Math.random() * 0.4) * state.radius;
+      const candidate = offsetLatLng(state.playerPos, dist, angle);
+      if (isInsideArena(candidate) && !segmentHitsBuilding(candidate, candidate)) {
+        return candidate;
+      }
+    }
+    return offsetLatLng(state.playerPos, state.radius * 0.8, Math.random() * Math.PI * 2);
+  }
+
+  function pickRandomMonsterSpawn(exitPt) {
+    const candidates = state.sidewalkNodes.filter(pt => {
+      const dPlayer = haversine(state.playerPos, pt);
+      return isInsideArena(pt) && dPlayer >= Math.min(35, state.radius * 0.5) && !segmentHitsBuilding(pt, pt);
+    });
+    if (candidates.length > 0) {
+      candidates.sort((a, b) => haversine(b, exitPt) - haversine(a, exitPt));
+      const topSlice = candidates.slice(0, Math.max(1, Math.floor(candidates.length * 0.3)));
+      return topSlice[Math.floor(Math.random() * topSlice.length)];
+    }
+    const exitBearing = Math.atan2(exitPt[1] - state.playerPos[1], exitPt[0] - state.playerPos[0]);
+    return offsetLatLng(state.playerPos, Math.min(state.radius * 0.85, 80), exitBearing + Math.PI);
+  }
+
+  // Main 60fps Game Loop
+  function gameLoop(now) {
+    if (!state.running) return;
+    const dt = Math.min((now - state.lastFrameTime) / 1000, 0.25);
+    state.lastFrameTime = now;
+
+    if (state.playerPos && state.monsterPos && state.exitPos) {
+      const distToExit = haversine(state.playerPos, state.exitPos);
+      const distToMonster = haversine(state.playerPos, state.monsterPos);
+
+      el.winBtn.style.display = distToExit <= 10 ? 'flex' : 'none';
+
+      if (!state.isIndoors && distToMonster <= 2.5) {
+        endRun(false);
+        return;
+      }
+
+      if (!state.isIndoors) {
+        if (now - state.lastPathCalc > 1200 || state.monsterPath.length === 0) {
+          state.monsterPath = computeMonsterPath(state.monsterPos, state.playerPos);
+          state.lastPathCalc = now;
+        }
+
+        let stepBudget = state.monsterSpeed * dt;
+        while (stepBudget > 0 && state.monsterPath.length > 0) {
+          const target = state.monsterPath[0];
+          const segDist = haversine(state.monsterPos, target);
+          if (segDist <= stepBudget) {
+            state.monsterPos = target;
+            state.monsterPath.shift();
+            stepBudget -= segDist;
+          } else {
+            const ratio = stepBudget / segDist;
+            state.monsterPos = [
+              state.monsterPos[0] + (target[0] - state.monsterPos[0]) * ratio,
+              state.monsterPos[1] + (target[1] - state.monsterPos[1]) * ratio
+            ];
+            stepBudget = 0;
+          }
+        }
+        if (layers.monsterMarker) {
+          layers.monsterMarker.setLatLng(state.monsterPos);
+        }
+      }
+
+      updateProximityCallout(haversine(state.playerPos, state.monsterPos), false);
+    }
+
+    requestAnimationFrame(gameLoop);
+  }
+
+  async function startRunFlow() {
+    if (!state.cameraReady) initCamera();
+
+    if (!state.playerPos) {
+      state.playerPos = [map.getCenter().lat, map.getCenter().lng];
+      if (!layers.playerMarker) {
+        layers.playerMarker = L.marker(state.playerPos, { icon: createPlayerArrowIcon(), zIndexOffset: 900 }).addTo(map);
+      }
+    }
+
+    state.apiKey = el.apiKey.value.trim();
+    state.model = el.modelSelect.value;
+    state.radius = Math.max(20, parseFloat(el.radiusInput.value) || 100);
+    state.monsterSpeed = parseFloat(el.speedInput.value) || 3;
+    localStorage.setItem('dns_api_key', state.apiKey);
+    localStorage.setItem('dns_model', state.model);
+
+    el.setupModal.classList.add('hidden');
+    map.invalidateSize();
+    clearGameLayers();
+    state.running = false;
+    el.callout.className = "safe";
+    el.callout.textContent = "Scanning buildings & sidewalks...";
+
+    if (state.arenaMode === 'polygon') {
+      const polyPts = await runInteractiveMapStep("Tap 3+ corners to draw your Arena shape, then tap Confirm", 3, 20);
+      state.arenaPolygon = polyPts;
+    } else {
+      state.arenaPolygon = [];
+    }
+
+    const searchCenter = state.arenaMode === 'polygon' && state.arenaPolygon.length
+      ? state.arenaPolygon[0]
+      : state.playerPos;
+    await fetchMapEnvironment(searchCenter, state.radius);
+    renderArenaAndObstacles();
+
+    if (state.spawnMode === 'manual') {
+      const [exitPt] = await runInteractiveMapStep("Tap the map to place the YELLOW EXIT", 1, 1);
+      state.exitPos = exitPt;
+      const [monPt] = await runInteractiveMapStep("Tap the map to spawn the RED MONSTER", 1, 1);
+      state.monsterPos = monPt;
+    } else {
+      state.exitPos = pickRandomPublicExit();
+      state.monsterPos = pickRandomMonsterSpawn(state.exitPos);
+    }
+
+    placeExitAndMonsterMarkers();
+    state.monsterPath = computeMonsterPath(state.monsterPos, state.playerPos);
+    state.lastPathCalc = performance.now();
+    state.lastAnnouncedBand = null;
+    state.running = true;
+    state.lastFrameTime = performance.now();
+
+    el.quickStartBtn.style.display = 'none';
+    el.stopRunBtn.style.display = 'flex';
+    el.winBtn.style.display = 'none';
+
+    updateProximityCallout(haversine(state.playerPos, state.monsterPos), true);
+    requestAnimationFrame(gameLoop);
+  }
+
+  function endRun(won) {
+    state.running = false;
+    el.winBtn.style.display = 'none';
+    el.stopRunBtn.style.display = 'none';
+    el.quickStartBtn.style.display = 'flex';
+
+    el.endTitle.textContent = won ? "YOU ESCAPED!" : "CAUGHT!";
+    el.endTitle.style.color = won ? "#eab308" : "#ef4444";
+    el.endSub.textContent = won
+      ? "You reached the 10-meter extraction zone and stopped the run."
+      : "The monster reached your location before you escaped.";
+    el.endScreen.style.display = 'flex';
+    speakAlert(won ? "You escaped!" : "Game over!");
+  }
+
+  // UI Listeners
+  document.querySelectorAll('[data-arena]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('[data-arena]').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      state.arenaMode = btn.dataset.arena;
+      el.arenaHint.textContent = state.arenaMode === 'circle'
+        ? "Creates a circular play zone centered on your live GPS position."
+        : "Lets you tap vertices directly on the map to draw a custom square or polygon play area.";
+    });
+  });
+
+  document.querySelectorAll('[data-spawn]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('[data-spawn]').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      state.spawnMode = btn.dataset.spawn;
+      el.spawnHint.textContent = state.spawnMode === 'random'
+        ? "Fetches OpenStreetMap public walkways/sidewalks and building walls so the monster routes around buildings."
+        : "Lets you manually tap where the exit and monster spawn on the map.";
+    });
+  });
+
+  el.speedInput.addEventListener('input', () => {
+    el.speedVal.textContent = `${el.speedInput.value} m/s`;
+  });
+
+  el.openSetupBtn.addEventListener('click', () => el.setupModal.classList.remove('hidden'));
+  el.closeSetupBtn.addEventListener('click', () => {
+    el.setupModal.classList.add('hidden');
+    map.invalidateSize();
+  });
+  el.prepareBtn.addEventListener('click', startRunFlow);
+  el.quickStartBtn.addEventListener('click', startRunFlow);
+
+  el.stopRunBtn.addEventListener('click', () => {
+    state.running = false;
+    clearGameLayers();
+    el.stopRunBtn.style.display = 'none';
+    el.winBtn.style.display = 'none';
+    el.quickStartBtn.style.display = 'flex';
+    el.callout.className = "safe";
+    el.callout.textContent = "Run Stopped";
+  });
+
+  el.winBtn.addEventListener('click', () => {
+    if (state.running && state.playerPos && state.exitPos && haversine(state.playerPos, state.exitPos) <= 10) {
+      endRun(true);
+    }
+  });
+
+  el.recenterBtn.addEventListener('click', () => {
+    if (state.playerPos) map.setView(state.playerPos, 18);
+  });
+
+  el.endAgainBtn.addEventListener('click', () => {
+    el.endScreen.style.display = 'none';
+    el.setupModal.classList.remove('hidden');
+  });
+
+  // Boot
+  initGPS();
+  initCompass();
+  initCamera();
+})();
+</script>
+</body>
+</html>
